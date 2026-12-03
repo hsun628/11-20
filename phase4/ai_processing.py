@@ -11,7 +11,7 @@ from settings import DEBUG
 
 load_dotenv()
 
-model_used = "gpt-5.4"
+model_used = "gpt-6-luna"
 
 
 def get_openai_client():
@@ -88,8 +88,8 @@ def gpt_generate(experimental_rules, round_number, participant_decision):
                     },
                 ],
                 response_format={"type": "json_object"},
-                temperature=1,
-                max_completion_tokens=300,
+                reasoning_effort="medium",
+                max_completion_tokens=1024,
             )
 
             generate_result = response.choices[0].message.content
@@ -168,8 +168,8 @@ def gpt_judge(experimental_rules, reasoning_1, reasoning_2, is_flipped_value):
             },
         ],
         response_format={"type": "json_object"},
-        temperature=0,
-        max_completion_tokens=500,
+        reasoning_effort="medium",
+        max_completion_tokens=1024,
     )
     data_judge = json.loads(response.choices[0].message.content)
     winner = data_judge.get("winner", "")

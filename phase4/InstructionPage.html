@@ -8,10 +8,6 @@
         <p class="mb-4 text-center">
             <b>請先不要點擊下方按鈕或進行其它操作，等待實驗人員指示再開始實驗</b>
         </p>
-        <p class="mb-4 text-center">
-            <p>點擊下方按鈕後，AI 將生成決策理由，並由獨立 ChatGPT 比較「您的理由」與「AI 的理由」。</p>
-            <p>請稍候 ChatGPT 判斷理由，判斷結果將於第四部分結束後公布。</p>
-        </p>
     </div>
 
     <div class="d-flex justify-content-center mt-4">
@@ -22,7 +18,7 @@
         document.addEventListener("DOMContentLoaded", function() {
             const nextButton = document.querySelector(".otree-btn-next");
             const countdownText = document.getElementById("next-countdown");
-            let secondsRemaining = 120;
+            let secondsRemaining = 75;
 
             if (!nextButton) {
                 return;

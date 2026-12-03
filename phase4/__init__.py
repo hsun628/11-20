@@ -68,53 +68,58 @@ class Subsession(BaseSubsession):
 class Group(BaseGroup):
     pass
 
-def calculate_results(group:Group):
-    for p in group.get_players():
-        p.is_correct = False
-        p.payoff = cu(0)
+def calculate_result(player):
+    player.is_correct = False
+    player.payoff = cu(0)
 
-        if (
-            p.round_number not in prediction_rounds_p2_for(p)
-            or p.field_maybe_none("tp_id") is None
-        ):
-            continue
+    if (
+        player.round_number not in prediction_rounds_p2_for(player)
+        or player.field_maybe_none("tp_id") is None
+    ):
+        return
 
-        tp = [player for player in p.subsession.get_players() if player.id_in_subsession == p.tp_id][0]
-        source_round = p.field_maybe_none("basic_source_round")
-        if source_round is None:
-            source_round = basic_source_round_for_prediction(tp, p.round_number)
-            p.basic_source_round = source_round
-        history = tp.participant.vars.get("phase2_history", [])
+    target = next(
+        participant
+        for participant in player.subsession.get_players()
+        if participant.id_in_subsession == player.tp_id
+    )
+    source_round = player.field_maybe_none("source_round")
+    if source_round is None:
+        source_round = basic_source_round_for_prediction(
+            target, player.round_number
+        )
+        player.source_round = source_round
+    history = target.participant.vars.get("phase2_history", [])
 
-        current_entry = None
-        for entry in history:
-            if entry.get("round") == source_round:
-                current_entry = entry
-                break
-        
-        if current_entry:
-            real_winner_type = current_entry.get("winner_type")
-            is_correct = False
+    current_entry = next(
+        (entry for entry in history if entry.get("round") == source_round),
+        None,
+    )
+    if not current_entry:
+        return
 
-            if p.prediction == "Tie":
-                is_correct = (real_winner_type == "Tie")
-            else:
-                if not p.is_flipped:
-                    if (p.prediction == "A" and real_winner_type == "Human") or \
-                       (p.prediction == "B" and real_winner_type == "AI"):
-                        is_correct = True
-                else:
-                    if (p.prediction == "A" and real_winner_type == "AI") or \
-                       (p.prediction == "B" and real_winner_type == "Human"):
-                        is_correct = True
+    real_winner_type = current_entry.get("winner_type")
+    if player.prediction == "Tie":
+        player.is_correct = real_winner_type == "Tie"
+    elif not player.is_flipped:
+        player.is_correct = (
+            (player.prediction == "A" and real_winner_type == "Human")
+            or (player.prediction == "B" and real_winner_type == "AI")
+        )
+    else:
+        player.is_correct = (
+            (player.prediction == "A" and real_winner_type == "AI")
+            or (player.prediction == "B" and real_winner_type == "Human")
+        )
 
-            p.is_correct = is_correct
-            p.payoff = cu(C.Prediction_Reward) if is_correct else cu(0)
+    player.payoff = (
+        cu(C.Prediction_Reward) if player.is_correct else cu(0)
+    )
     
 class Player(BasePlayer):  
     is_gpt_finished = models.BooleanField(initial=False)
-    payoff_by_reasoning = models.BooleanField(blank=True)
-    payoff_by_reasoning_2 = models.BooleanField(blank=True)
+    reason_payoff = models.BooleanField(blank=True)
+    reason_payoff_2 = models.BooleanField(blank=True)
     gpt_reason = models.LongStringField()
     gpt_analysis = models.LongStringField()
     winner_type = models.StringField()
@@ -128,7 +133,7 @@ class Player(BasePlayer):
     )
 
     tp_id = models.IntegerField()
-    basic_source_round = models.IntegerField(blank=True)
+    source_round = models.IntegerField(blank=True)
     is_flipped = models.BooleanField()
 
 
@@ -187,14 +192,14 @@ class ProcessingPage(Page):
                     target.gpt_reason = values["gpt_reason"]
                     target.gpt_analysis = values["gpt_analysis"]
                     target.winner_type = values["winner_type"]
-                    target.payoff_by_reasoning = values["payoff_by_reasoning"]
+                    target.reason_payoff = values["payoff_by_reasoning"]
 
                 for r, values in output["p3_db_data"].items():
                     target = player.in_round(int(r))
                     target.gpt_reason_2 = values["gpt_reason_2"]
                     target.gpt_analysis_2 = values["gpt_analysis_2"]
                     target.winner_type_2 = values["winner_type_2"]
-                    target.payoff_by_reasoning_2 = values["payoff_by_reasoning_2"]
+                    target.reason_payoff_2 = values["payoff_by_reasoning_2"]
 
                 player.is_gpt_finished = True
                 del ai_processing._thread_storage[p_id]
@@ -241,19 +246,19 @@ class Prediction(Page):
                 )
             target, source_round = random.choice(eligible_targets)
             player.tp_id = target.id_in_subsession
-            player.basic_source_round = source_round
+            player.source_round = source_round
 
         tp = next(
             participant
             for participant in player.subsession.get_players()
             if participant.id_in_subsession == player.tp_id
         )
-        source_round = player.field_maybe_none("basic_source_round")
+        source_round = player.field_maybe_none("source_round")
         if source_round is None:
             source_round = basic_source_round_for_prediction(
                 tp, player.round_number
             )
-            player.basic_source_round = source_round
+            player.source_round = source_round
 
         history = tp.participant.vars.get("phase2_history",[])
         current_entry = next(
@@ -288,14 +293,9 @@ class Prediction(Page):
             "reasoning_round_num": reasoning_round_num
         }
 
-class PredictionWaitPage(WaitPage):
-    title_text = "請等待其他受試者完成預測"
-    
     @staticmethod
-    def is_displayed(player):
-        return player.round_number in prediction_rounds_p2_for(player)
-
-    after_all_players_arrive = 'calculate_results'
+    def before_next_page(player, timeout_happened):
+        calculate_result(player)
 
 
 class Results(Page):
@@ -315,7 +315,7 @@ class Results(Page):
 
         history = tp.participant.vars.get("phase2_history", [])
 
-        source_round = player.field_maybe_none("basic_source_round")
+        source_round = player.field_maybe_none("source_round")
         if source_round is None:
             source_round = basic_source_round_for_prediction(
                 tp, player.round_number
@@ -447,7 +447,6 @@ page_sequence = [
     ProcessingPage,
     PrepareWaitPage,
     Prediction,
-    PredictionWaitPage,
     Results,
     AIResults,
     Payoff,

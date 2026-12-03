@@ -55,7 +55,7 @@ def creating_session(subsession):
             'A' if tuple(reasoning_rounds) == C.REASONING_SCHEDULES[0] else 'B'
         )
         for player in group.get_players():
-            player.reasoning_schedule_id = schedule_id
+            player.schedule_id = schedule_id
             player.is_reasoning_round = (
                 subsession.round_number in reasoning_rounds
             )
@@ -68,7 +68,8 @@ def reasoning_rounds_for(player):
 
 
 def set_payoffs(group: BaseGroup):
-    for player in group.get_players():
+    players = group.get_players()
+    for player in players:
         opponent = player.get_others_in_group()[0]
         final_num = (
             player.revised_num
@@ -76,18 +77,23 @@ def set_payoffs(group: BaseGroup):
             else player.initial_num
         )
         player.final_num = final_num
-        player.opponent_initial_num = opponent.initial_num
-        player.opponent_revised_num = opponent.field_maybe_none('revised_num')
-        player.is_number_winner = final_num == opponent.initial_num - 1
-        player.is_same = final_num == opponent.initial_num
+        player.opp_initial_num = opponent.initial_num
+        player.opp_revised_num = opponent.field_maybe_none('revised_num')
+        player.number_win = final_num == opponent.initial_num - 1
         player.payoff = cu(final_num)
-        if player.is_number_winner:
+        if player.number_win:
             player.payoff += cu(20)
 
         round_number = player.round_number
+        is_reasoning_round = round_number in reasoning_rounds_for(player)
+        if not is_reasoning_round:
+            player.did_reselect = None
         player.participant.vars[f"initial_num_{round_number}"] = player.initial_num
         player.participant.vars[f"revised_num_{round_number}"] = (
             player.field_maybe_none('revised_num')
+        )
+        player.participant.vars[f"did_reselect_{round_number}"] = (
+            player.did_reselect
         )
         player.participant.vars[f"num_{round_number}"] = final_num
         player.participant.vars[f"other_num_{round_number}"] = opponent.initial_num
@@ -95,13 +101,10 @@ def set_payoffs(group: BaseGroup):
             opponent.field_maybe_none('revised_num')
         )
         player.participant.vars[f"reason_{round_number}"] = (
-            player.reason if round_number in reasoning_rounds_for(player) else None
+            player.reason if is_reasoning_round else None
         )
         player.participant.vars[f"bonus_{round_number}"] = (
-            player.is_number_winner
-        )
-        player.participant.vars[f"phase2_same_number_{round_number}"] = (
-            player.is_same
+            player.number_win
         )
         player.participant.vars['phase2_reasoning_rounds'] = (
             reasoning_rounds_for(player)
@@ -124,18 +127,18 @@ class Player(BasePlayer):
         blank=True,
         label="請重新選擇數字：",
     )
+    did_reselect = models.BooleanField(initial=None, blank=True)
     final_num = models.IntegerField(min=11, max=20)
-    opponent_initial_num = models.IntegerField(min=11, max=20)
-    opponent_revised_num = models.IntegerField(min=11, max=20, blank=True)
+    opp_initial_num = models.IntegerField(min=11, max=20)
+    opp_revised_num = models.IntegerField(min=11, max=20, blank=True)
     reason = models.LongStringField(
         label="請說明您選擇該數字的理由：",
         initial="",
         rows=3,
     )
-    reasoning_schedule_id = models.StringField()
+    schedule_id = models.StringField()
     is_reasoning_round = models.BooleanField(initial=False)
-    is_number_winner = models.BooleanField(initial=False)
-    is_same = models.BooleanField(initial=False)
+    number_win = models.BooleanField(initial=False)
 
 
 ##############################################################################
@@ -169,15 +172,6 @@ class game(Page):
         return {"number_choices": range(11, 21)}
 
 
-class reasoningWaitPage(WaitPage):
-    title_text = "請等待同組受試者完成決策"
-    wait_for_all_groups = False
-
-    @staticmethod
-    def is_displayed(player):
-        return player.round_number in reasoning_rounds_for(player)
-
-
 class game_with_reason(Page):
     form_model = 'player'
     form_fields = ['revised_num', 'reason']
@@ -191,11 +185,13 @@ class game_with_reason(Page):
         return {"number_choices": range(11, 21)}
 
     @staticmethod
-    def error_message(player, values):
-        revised_num = values.get('revised_num')
-        if revised_num is not None and revised_num == player.initial_num:
-            return "重新選擇的數字不可與原先選擇相同。"
+    def before_next_page(player, timeout_happened):
+        player.did_reselect = (
+            player.field_maybe_none('revised_num') is not None
+        )
 
+    @staticmethod
+    def error_message(player, values):
         content = values['reason'].strip()
         if len(content) == 0:
             return "理由欄位不能為空，請輸入您的決策思考過程。"
@@ -216,7 +212,7 @@ class Results(Page):
         reasoning_rounds = reasoning_rounds_for(player)
 
         for round_player in player.in_all_rounds():
-            opponent_num = round_player.opponent_initial_num
+            opponent_num = round_player.opp_initial_num
             final_num = round_player.final_num
             history.append({
                 'round': round_player.round_number,
@@ -233,8 +229,7 @@ class Results(Page):
                     round_player.round_number in reasoning_rounds
                 ),
                 'initial_bonus': round_player.initial_num == opponent_num - 1,
-                'bonus': round_player.is_number_winner,
-                'is_same': round_player.is_same,
+                'bonus': round_player.number_win,
                 'round_payoff': round_player.payoff,
             })
 
@@ -252,13 +247,8 @@ class Results(Page):
         return {'history': history}
 
 
-class ResultsWaitPage(WaitPage):
-    title_text = "請等待同組受試者確認結果"
-    wait_for_all_groups = False
-
-
 class Phase2EndWaitPage(WaitPage):
-    title_text = "請等待所有受試者完成第二部分"
+    title_text = "請等待其他受試者完成第二部分"
     wait_for_all_groups = True
 
     @staticmethod
@@ -270,10 +260,8 @@ page_sequence = [
     InstructionPage,
     Phase2StartWaitPage,
     game,
-    reasoningWaitPage,
     game_with_reason,
     DecisionWaitPage,
     Results,
-    ResultsWaitPage,
     Phase2EndWaitPage,
 ]

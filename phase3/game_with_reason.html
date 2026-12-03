@@ -68,7 +68,7 @@
 
 <fieldset class="mb-4">
     <div id="change-error" class="alert alert-danger field-error" style="display:none;" role="alert"></div>
-    <legend class="fs-6">您是否要更改數字？</legend>
+    <legend class="fs-6">您是否要重新選擇數字？</legend>
     <div class="form-check form-check-inline">
         <input class="form-check-input" type="radio" name="change-number" id="change-number-yes" value="yes">
         <label class="form-check-label" for="change-number-yes">是</label>
@@ -154,14 +154,6 @@
         boxes.forEach(function(box) {
             box.addEventListener("click", function() {
                 const value = box.dataset.value;
-                if (value === initialNumber) {
-                    revisionInput.value = "";
-                    boxes.forEach(function(item) { item.classList.remove("selected"); });
-                    reasonFinalNumber.textContent = "";
-                    revisionError.textContent = "重新選擇的數字不可與原先選擇相同。";
-                    revisionError.style.display = "block";
-                    return;
-                }
                 boxes.forEach(function(item) { item.classList.remove("selected"); });
                 box.classList.add("selected");
                 revisionInput.value = value;
@@ -182,7 +174,7 @@
                 changeError.textContent = "請選擇是否更改數字。";
                 changeError.style.display = "block";
             } else if (wantsToChange && !revisionInput.value) {
-                revisionError.textContent = "請選擇一個與原先選擇不同的數字。";
+                revisionError.textContent = "請選擇一個數字。";
                 revisionError.style.display = "block";
             } else if (!reason) {
                 reasonError.textContent = "請填寫您的決策理由！";

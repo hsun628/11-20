@@ -40,12 +40,10 @@ class Subsession(BaseSubsession):
 class Group(BaseGroup):
     pass
 
-def calculate_results(self):
-    correct_answer = C.Correct_Prediction[self.round_number - 1]
-
-    for p in self.get_players():
-        p.is_correct = (p.prediction == correct_answer)
-        p.payoff = C.Prediction_Reward if p.is_correct else cu(0)
+def calculate_result(player):
+    correct_answer = C.Correct_Prediction[player.round_number - 1]
+    player.is_correct = player.prediction == correct_answer
+    player.payoff = C.Prediction_Reward if player.is_correct else cu(0)
     
 class Player(BasePlayer):  
     prediction = models.StringField(
@@ -65,18 +63,13 @@ class welcome(Page):
     def is_displayed(player):
         return player.round_number == 1
     
-class Phase1StartWaitPage(WaitPage):
-    title_text = "請等待其他受試者完成準備"
-
-    wait_for_all_groups = True
-
-    @staticmethod
-    def is_displayed(player):
-        return player.round_number == 1
-
 class Prediction(Page):
     form_model = 'player'
     form_fields = ['prediction']
+
+    @staticmethod
+    def before_next_page(player, timeout_happened):
+        calculate_result(player)
 
     @staticmethod
     def vars_for_template(player):
@@ -86,11 +79,6 @@ class Prediction(Page):
             "reason_a": reason_a,
             "reason_b": reason_b
         }
-
-class PredictionWaitPage(WaitPage):
-    title_text = "請等待其他受試者完成預測"
-    
-    after_all_players_arrive = 'calculate_results'
 
 class Results(Page):
     @staticmethod
@@ -115,16 +103,18 @@ class Results(Page):
             "feedback": feedback
         }
 
-class ResultsWaitPage(WaitPage):
-    title_text = "請等待其他受試者確認結果"
-
+class Phase1EndWaitPage(WaitPage):
+    title_text = "請等待其他受試者完成第一部分"
     wait_for_all_groups = True
+
+    @staticmethod
+    def is_displayed(player):
+        return player.round_number == C.NUM_ROUNDS
+
 
 page_sequence = [
     welcome,
-    Phase1StartWaitPage,
     Prediction,
-    PredictionWaitPage,
     Results,
-    ResultsWaitPage
+    Phase1EndWaitPage,
 ]
